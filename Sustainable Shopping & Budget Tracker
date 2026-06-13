@@ -1,0 +1,206 @@
+from flask_sqlalchemy import SQLAlchemy
+from flask_login import UserMixin
+
+db = SQLAlchemy()
+
+class User(UserMixin, db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    username = db.Column(db.String(100), unique=True)
+    password = db.Column(db.String(255))
+
+class Expense(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer)
+    category = db.Column(db.String(100))
+    amount = db.Column(db.Float)
+
+class Goal(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer)
+    title = db.Column(db.String(100))
+    target = db.Column(db.Float)
+    saved = db.Column(db.Float, default=0)
+
+class EcoProduct(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    product_name = db.Column(db.String(100))
+    normal_price = db.Column(db.Float)
+    eco_price = db.Column(db.Float)
+    carbon_score = db.Column(db.Integer)
+from flask import Flask, render_template, request, redirect
+from flask_login import (
+    LoginManager,
+    login_user,
+    login_required,
+    logout_user,
+    current_user
+)
+
+from werkzeug.security import (
+    generate_password_hash,
+    check_password_hash
+)
+
+from models import *
+
+app = Flask(__name__)
+
+app.config["SECRET_KEY"] = "budget123"
+app.config["SQLALCHEMY_DATABASE_URI"] = "sqlite:///database.db"
+
+db.init_app(app)
+
+login_manager = LoginManager()
+login_manager.init_app(app)
+
+@login_manager.user_loader
+def load_user(user_id):
+    return User.query.get(int(user_id))
+
+with app.app_context():
+    db.create_all()
+
+@app.route("/")
+def home():
+    return render_template("login.html")
+
+@app.route("/register", methods=["GET","POST"])
+def register():
+
+    if request.method == "POST":
+
+        user = User(
+            username=request.form["username"],
+            password=generate_password_hash(
+                request.form["password"]
+            )
+        )
+
+        db.session.add(user)
+        db.session.commit()
+
+        return redirect("/")
+
+    return render_template("register.html")
+
+@app.route("/login", methods=["POST"])
+def login():
+
+    user = User.query.filter_by(
+        username=request.form["username"]
+    ).first()
+
+    if user and check_password_hash(
+        user.password,
+        request.form["password"]
+    ):
+        login_user(user)
+        return redirect("/dashboard")
+
+    return "Invalid Login"
+
+@app.route("/dashboard")
+@login_required
+def dashboard():
+
+    expenses = Expense.query.filter_by(
+        user_id=current_user.id
+    ).all()
+
+    goals = Goal.query.filter_by(
+        user_id=current_user.id
+    ).all()
+
+    total_spent = sum(e.amount for e in expenses)
+
+    return render_template(
+        "dashboard.html",
+        expenses=expenses,
+        goals=goals,
+        total_spent=total_spent
+    )
+
+@app.route("/expense", methods=["POST"])
+@login_required
+def expense():
+
+    exp = Expense(
+        user_id=current_user.id,
+        category=request.form["category"],
+        amount=float(request.form["amount"])
+    )
+
+    db.session.add(exp)
+    db.session.commit()
+
+    return redirect("/dashboard")
+
+@app.route("/goal", methods=["POST"])
+@login_required
+def goal():
+
+    g = Goal(
+        user_id=current_user.id,
+        title=request.form["title"],
+        target=float(request.form["target"]),
+        saved=float(request.form["saved"])
+    )
+
+    db.session.add(g)
+    db.session.commit()
+
+    return redirect("/dashboard")
+
+@app.route("/eco-products")
+@login_required
+def eco_products():
+
+    products = EcoProduct.query.all()
+
+    return render_template(
+        "eco_products.html",
+        products=products
+    )
+
+@app.route("/logout")
+def logout():
+    logout_user()
+    return redirect("/")
+
+if __name__ == "__main__":
+    app.run(debug=True)
+
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Sustainable Budget Tracker</title>
+
+    <link
+    href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css"
+    rel="stylesheet">
+</head>
+
+<body>
+
+<nav class="navbar navbar-dark bg-success">
+<div class="container">
+<a class="navbar-brand">
+Sustainable Budget Tracker
+</a>
+</div>
+</nav>
+
+<div class="container mt-4">
+{% block content %}
+{% endblock %}
+</div>
+
+</body>
+</html>
+<form action="/login" method="post">
+<input name="username" placeholder="Username">
+<input name="password" type="password">
+<button>Login</button>
+</form>
+
+<a href="/register">Register</a>
